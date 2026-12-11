@@ -1,7 +1,7 @@
 // Runs src/worker.ts's activate(orca) over a mock host.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { parseSlackLink } from './slack'
+import { buildPrompt, parseSlackLink } from './slack'
 
 const projects = {
   projects: [
@@ -21,6 +21,12 @@ test('parses a Slack link and a thread reply link', () => {
   assert.equal(parseSlackLink('https://example.com/archives/C1/p1765432100123456'), null)
 })
 
+test('asks for messages before and after only when context is on', () => {
+  const link = parseSlackLink('https://acme.slack.com/archives/C0ABC123/p1765432100123456')!
+  assert.ok(buildPrompt(link, '', true).includes('10 channel messages before and the 10 after'))
+  assert.ok(!buildPrompt(link, '', false).includes('messages before'))
+})
+
 test('lists Git projects by name and remembers the last one', async () => {
   const host = mockHost({ capabilities: caps, results: { 'project.list': projects }, storage: { lastProjectId: 'repo:b' } })
   const worker = await mountWorker(main, { host })
@@ -37,7 +43,7 @@ test('creates the workspace with Claude Code and a prompt that names the link', 
     results: { 'project.list': projects, 'workspace.create': { workspaceId: 'ws-1' }, 'notifications.show': { delivered: true } }
   })
   const worker = await mountWorker(main, { host })
-  const answer = await worker.request('session.start', { url: 'https://acme.slack.com/archives/C0ABC123/p1765432100123456', projectId: 'repo:a', note: 'Fix it' })
+  const answer = await worker.request('session.start', { url: 'https://acme.slack.com/archives/C0ABC123/p1765432100123456', projectId: 'repo:a', note: 'Fix it', context: false })
   assert.deepEqual(answer, { ok: true, workspaceId: 'ws-1', name: 'slack-c0abc123-1765432100' })
   const [params] = host.callsOf('workspace.create') as Record<string, unknown>[]
   assert.equal(params.projectId, 'repo:a')
@@ -45,6 +51,7 @@ test('creates the workspace with Claude Code and a prompt that names the link', 
   assert.equal(params.open, false)
   assert.ok(String(params.prompt).includes('https://acme.slack.com/archives/C0ABC123/p1765432100123456'))
   assert.ok(String(params.prompt).includes('My note: Fix it'))
+  assert.ok(!String(params.prompt).includes('messages before'))
   assert.deepEqual(host.data().storage, { lastProjectId: 'repo:a' })
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
@@ -53,7 +60,7 @@ test('creates the workspace with Claude Code and a prompt that names the link', 
 test('refuses a link that is not Slack, and creates nothing', async () => {
   const host = mockHost({ capabilities: caps, results: { 'project.list': projects } })
   const worker = await mountWorker(main, { host })
-  const answer = await worker.request('session.start', { url: 'https://example.com', projectId: 'repo:a', note: '' })
+  const answer = await worker.request('session.start', { url: 'https://example.com', projectId: 'repo:a', note: '', context: false })
   assert.equal(answer.ok, false)
   assert.equal(host.callsOf('workspace.create').length, 0)
   await worker.deactivate()

@@ -28,7 +28,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
 
-  orca.panels.handle('session.start', async ({ url, projectId, note }) => {
+  orca.panels.handle('session.start', async ({ url, projectId, note, context }) => {
     const link = parseSlackLink(url)
     if (!link) return { ok: false as const, error: 'This is not a Slack message link. Use "Copy link" on the message in Slack.' }
     const project = (await gitProjects(orca)).find((p) => p.id === projectId)
@@ -41,7 +41,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         ...(project.hostId ? { hostId: project.hostId } : {}),
         name,
         agent: 'claude',
-        prompt: buildPrompt(link, note),
+        prompt: buildPrompt(link, note, context),
         open: false
       })) as { workspaceId: string }
       await orca.storage.set(LAST_PROJECT, project.id)
