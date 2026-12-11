@@ -42,5 +42,23 @@
     }
   ],
   "icon": "assets/icon.png",
-  "repository": "https://github.com/Akdr/Orca-Slack-integration-plugin"
+  "repository": "https://github.com/Akdr/Orca-Slack-integration-plugin",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "The Start from Slack panel with a Slack link, a message preview and a project picked, beside a list of what the plugin does."
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshot-light.png",
+      "alt": "The Start from Slack panel in the light theme, with a sample message preview.",
+      "caption": "Preview the message, pick a project, start the session.",
+      "theme": "light"
+    },
+    {
+      "path": "assets/screenshot-dark.png",
+      "alt": "The Start from Slack panel in the dark theme, with a sample message preview.",
+      "caption": "Preview the message, pick a project, start the session.",
+      "theme": "dark"
+    }
+  ]
 }
