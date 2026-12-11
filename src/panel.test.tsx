@@ -1,30 +1,26 @@
-// `orca plugin test .` runs this in Node with the same runtime and checks Orca uses.
 import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
 
-test('shows the worker total and adds the step', async () => {
-  let total = 4
-  // Stands in for src/worker.ts: what each plugin.request answers.
+test('enables Start for a Slack link and reports the new workspace', async () => {
+  const sent: unknown[] = []
   const host = mockHost({
     requests: {
-      'counter.get': () => ({ total }),
-      'counter.add': ({ by }) => ({ total: (total += by) })
+      'projects.list': () => ({ projects: [{ id: 'repo:a', name: 'alpha' }], lastProjectId: 'repo:a' }),
+      'session.start': (input) => {
+        sent.push(input)
+        return { ok: true, workspaceId: 'ws-1', name: 'slack-c0abc123-1765432100' }
+      }
     }
   })
   const view = await mount(panel, { host })
-  assert.equal(view.find({ role: 'status' })?.text, '4')
+  assert.equal(view.find({ text: 'Start session' })?.props.disabled, true)
 
-  await view.press({ text: 'Add 1' })
-  assert.equal(view.find({ role: 'status' })?.text, '5')
+  await view.type({ label: 'Slack message link' }, 'https://acme.slack.com/archives/C0ABC123/p1765432100123456')
+  assert.equal(view.find({ text: 'Start session' })?.props.disabled, false)
 
-  await view.press({ text: 'Step 10' })
-  await view.press({ text: 'Add 10' })
-  assert.equal(view.find({ role: 'status' })?.text, '15')
-
-  // Another open panel added: the worker posts the new total.
-  await view.post('counter.changed', { total: 20 })
-  assert.equal(view.find({ role: 'status' })?.text, '20')
+  await view.press({ text: 'Start session' })
+  assert.deepEqual(sent, [{ url: 'https://acme.slack.com/archives/C0ABC123/p1765432100123456', projectId: 'repo:a', note: '' }])
+  assert.ok(view.find({ text: /Started slack-c0abc123-1765432100/ }))
   assert.deepEqual(view.errors, [])
-  assert.deepEqual(view.refusals, [])
   await view.unmount()
 })

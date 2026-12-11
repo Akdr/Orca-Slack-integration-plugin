@@ -1,14 +1,28 @@
 # Start from Slack
 
-A right-sidebar panel (`src/panel.tsx`) and the plugin's own worker (`src/worker.ts`). The panel asks with `plugin.request`, the worker answers with `orca.panels.handle`, keeps the total in `orca.storage` and tells every open panel with `orca.panels.post`; `src/protocol.ts` types both sides. Orca transpiles both files when they load, so there is no build step: save and the panel or worker reloads (a worker reload drops its in-memory state, so keep what must last in storage). `orca plugin test .` runs `src/panel.test.tsx` and `src/worker.test.ts` in Node with `orca/testing`, and `orca plugin check .` renders the panel with the worker in each `src/panel.check.ts` scenario; `npx tsc -p .` type-checks against the typings `orca plugin types .` writes to `.orca/types/`. With the folder loaded, `orca plugin dev request . counter.add --data '{"by":1}'` calls the worker as the panel does.
+An Orca plugin that starts a Claude Code session from a Slack message link, the way Orca starts one from a Jira or GitHub issue.
+
+1. Open the **Start from Slack** panel in the right sidebar.
+2. Paste a Slack message link (Slack: "Copy link" on the message).
+3. Pick a Git project, add a note if you want, and press **Start session**.
+
+The worker calls `workspace.create` with `agent: "claude"`. Orca makes a new worktree named `slack-<channel>-<seconds>` and starts Claude Code in it in the background. The prompt gives the agent the link and tells it to read the thread with its Slack MCP tools, report its plan, and wait. The plugin holds no Slack token and makes no network calls.
+
+Orca's `taskSources` manifest field is reserved, so Slack cannot appear in Orca's own "start from issue" menu. This panel is the way in.
+
+## Files
+
+- `src/slack.ts`: parses the link, builds the workspace name and the prompt.
+- `src/worker.ts`: lists Git projects, creates the workspace, remembers the last project.
+- `src/panel.tsx`: the form.
+- `src/protocol.ts`: the panel and worker contract.
 
 ## Develop
 
 ```sh
 orca plugin validate .
-orca plugin dev watch .    # loads this folder into Orca and prints its logs and reloads; Ctrl-C unloads it
+orca plugin test .
+orca plugin check .
+npx -p typescript tsc -p . --noEmit
+orca plugin dev watch .    # loads the folder into Orca; needs your approval the first time
 ```
-
-Orca names the publisher after where the plugin is installed from: the GitHub or GitLab owner of
-its repository, or `local` for a folder. See
-https://github.com/stablyai/orca/blob/main/docs/reference/plugin-authoring.md.

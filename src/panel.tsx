@@ -1,54 +1,88 @@
-// No build step: Orca strips the types and compiles the JSX when the panel loads.
+// The sidebar panel: paste a Slack link, pick a project, start a Claude Code session.
 import {
   atom,
-  Badge,
   Button,
   Heading,
+  Input,
   plugin,
   read,
-  Row,
+  Select,
   set,
   Stack,
   Text,
-  update,
+  Textarea,
   type PanelContext
 } from 'orca'
 
-/** What the worker last reported; null until it answers. */
-const total = atom<number | null>(null)
-/** A keyed atom: `persist: 'plugin'` keeps it across panel runs. */
-const step = atom('step', 1, { persist: 'plugin' })
+type Project = { id: string; name: string }
+type Status = { tone: 'success' | 'danger' | 'neutral'; text: string } | null
 
-async function add(): Promise<void> {
-  // Typed by src/protocol.ts; starts the worker if it is not running.
-  const answer = await plugin.request('counter.add', { by: read(step) })
-  set(total, answer.total)
+const projects = atom<Project[] | null>(null)
+const projectId = atom('projectId', '')
+const url = atom('url', '')
+const note = atom('note', '')
+const busy = atom(false)
+const status = atom<Status>(null)
+
+const SLACK_LINK = /^https:\/\/[a-z0-9-]+\.(?:enterprise\.)?slack\.com\/archives\/[A-Z0-9]+\/p\d{16}/
+
+async function loadProjects(): Promise<void> {
+  const answer = await plugin.request('projects.list')
+  set(projects, answer.projects)
+  if (!read(projectId) && answer.lastProjectId) set(projectId, answer.lastProjectId)
 }
 
-/** Runs once before the first render; what it pushes to `subscriptions` ends with the panel. */
-export function setup(ctx: PanelContext): void {
-  ctx.subscriptions.push(plugin.on('counter.changed', (payload) => set(total, payload.total)))
-  void plugin.request('counter.get').then((answer) => set(total, answer.total))
+async function start(): Promise<void> {
+  set(busy, true)
+  set(status, { tone: 'neutral', text: 'Creating the workspace...' })
+  try {
+    const answer = await plugin.request('session.start', { url: read(url), projectId: read(projectId), note: read(note) })
+    if (answer.ok) {
+      set(status, { tone: 'success', text: `Started ${answer.name}. Claude Code reads the message there.` })
+      set(url, '')
+      set(note, '')
+    } else {
+      set(status, { tone: 'danger', text: answer.error })
+    }
+  } catch (err) {
+    set(status, { tone: 'danger', text: err instanceof Error ? err.message : String(err) })
+  } finally {
+    set(busy, false)
+  }
+}
+
+export function setup(_ctx: PanelContext): void {
+  void loadProjects()
 }
 
 export default function Panel() {
-  const value = read(total)
-  const by = read(step)
+  const list = read(projects)
+  const link = read(url).trim()
+  const linkOk = SLACK_LINK.test(link)
+  const current = read(status)
   return (
     <Stack gap="md">
-      <Row justify="between">
-        <Heading>Counter</Heading>
-        <Badge tone="accent">{value === null ? '-' : value}</Badge>
-      </Row>
-      <Row gap="xs">
-        <Button onPress={add}>Add {by}</Button>
-        <Button variant="ghost" onPress={() => update(step, (n) => (n === 1 ? 10 : 1))}>
-          Step {by === 1 ? 10 : 1}
-        </Button>
-      </Row>
-      <Text muted size="xs">
-        src/worker.ts keeps the total in storage. Edit either file and save: Orca reloads it.
-      </Text>
+      <Heading>Start from Slack</Heading>
+      <Input
+        label="Slack message link"
+        placeholder="https://team.slack.com/archives/C0123/p1765432100123456"
+        value={read(url)}
+        invalid={link !== '' && !linkOk}
+        onChange={(v) => set(url, v)}
+      />
+      <Select
+        label="Project"
+        placeholder={list === null ? 'Loading...' : 'Pick a project'}
+        value={read(projectId)}
+        options={(list ?? []).map((p) => ({ value: p.id, label: p.name }))}
+        onChange={(v) => set(projectId, v)}
+      />
+      <Textarea label="Note for the agent (optional)" rows={3} value={read(note)} onChange={(v) => set(note, v)} />
+      <Button icon="rocket" disabled={read(busy) || !linkOk || !read(projectId)} onPress={start}>
+        Start session
+      </Button>
+      {current ? <Text tone={current.tone} size="sm">{current.text}</Text> : null}
+      <Text muted size="xs">The workspace opens in the background. The agent reads the thread through its Slack MCP.</Text>
     </Stack>
   )
 }

@@ -3,9 +3,9 @@
   "id": "orca-slack-start",
   "name": "Start from Slack",
   "version": "0.1.0",
-  "description": "A sidebar panel and the worker that answers it.",
+  "description": "Start a Claude Code session in a new workspace from a Slack message link.",
   "engines": {
-    "orca": ">=1.4.246"
+    "orca": ">=1.4.259"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -15,7 +15,7 @@
       {
         "id": "orca-slack-start",
         "title": "Start from Slack",
-        "icon": "blocks",
+        "icon": "bot",
         "entry": "src/panel.tsx",
         "ui": "components"
       }
@@ -24,6 +24,18 @@
   "capabilities": [
     {
       "kind": "storage:own"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:create"
+    },
+    {
+      "kind": "agent:launch"
+    },
+    {
+      "kind": "notifications:show"
     }
   ]
 }
