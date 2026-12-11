@@ -11,7 +11,6 @@ import {
   ListItem,
   plugin,
   read,
-  Row,
   set,
   Spinner,
   Stack,
@@ -206,10 +205,7 @@ export default function Panel() {
         <Stack gap="md">
           <ProjectPicker />
           <Stack gap="xs">
-            <Row justify="between" align="center">
-              <Text weight="medium">Read messages before and after</Text>
-              <Switch label="Read messages before and after" checked={read(context)} onChange={(v) => set(context, v)} />
-            </Row>
+            <Switch label="Read messages before and after" checked={read(context)} onChange={(v) => set(context, v)} />
             <Text muted size="xs">{`Adds the ${CONTEXT_MESSAGES} channel messages before and after the linked one, for context.`}</Text>
           </Stack>
           <Textarea label="Note for the agent" placeholder="Optional" rows={3} value={read(note)} onChange={(v) => set(note, v)} />
