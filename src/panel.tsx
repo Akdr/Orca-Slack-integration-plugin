@@ -2,6 +2,7 @@
 import {
   atom,
   Button,
+  Callout,
   Card,
   Heading,
   Input,
@@ -9,18 +10,26 @@ import {
   List,
   ListItem,
   plugin,
-  RadioGroup,
   read,
+  Row,
   set,
+  Spinner,
   Stack,
+  Switch,
   Text,
   Textarea,
   type PanelContext
 } from 'orca'
 import { CONTEXT_MESSAGES, describeLink, parseSlackLink } from './slack'
+import type { SlackPreview } from './protocol'
 
 type Project = { id: string; name: string }
 type Status = { tone: 'success' | 'danger' | 'neutral'; text: string } | null
+type Preview =
+  | { url: string; state: 'loading' }
+  | { url: string; state: 'loaded'; data: SlackPreview }
+  | { url: string; state: 'failed'; error: string }
+  | null
 
 /** The most matches the project picker shows at one time. */
 const MAX_MATCHES = 8
@@ -30,7 +39,8 @@ const projectId = atom('projectId', '')
 const query = atom('projectQuery', '')
 const url = atom('url', '')
 const note = atom('note', '')
-const context = atom('context', 'no')
+const context = atom('contextOn', false)
+const preview = atom<Preview>(null)
 const busy = atom(false)
 const status = atom<Status>(null)
 
@@ -56,6 +66,18 @@ async function loadProjects(): Promise<void> {
   if (remembered) pick(remembered)
 }
 
+async function loadPreview(): Promise<void> {
+  const target = read(url).trim()
+  set(preview, { url: target, state: 'loading' })
+  try {
+    const answer = await plugin.request('preview.load', { url: target })
+    if (read(url).trim() !== target) return
+    set(preview, answer.ok ? { url: target, state: 'loaded', data: answer } : { url: target, state: 'failed', error: answer.error })
+  } catch (err) {
+    set(preview, { url: target, state: 'failed', error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
 async function start(): Promise<void> {
   set(busy, true)
   set(status, { tone: 'neutral', text: 'Creating the workspace...' })
@@ -64,13 +86,14 @@ async function start(): Promise<void> {
       url: read(url),
       projectId: read(projectId),
       note: read(note),
-      context: read(context) === 'yes'
+      context: read(context)
     })
     if (answer.ok) {
       set(status, { tone: 'success', text: `Started ${answer.name}. Claude Code reads the message there.` })
       set(url, '')
       set(note, '')
-      set(context, 'no')
+      set(context, false)
+      set(preview, null)
     } else {
       set(status, { tone: 'danger', text: answer.error })
     }
@@ -83,6 +106,39 @@ async function start(): Promise<void> {
 
 export function setup(_ctx: PanelContext): void {
   void loadProjects()
+}
+
+function MessagePreview({ target }: { target: string }) {
+  const current = read(preview)
+  const mine = current && current.url === target ? current : null
+  if (!mine) {
+    return (
+      <Stack gap="xs">
+        <Button variant="outline" size="sm" icon="search" onPress={loadPreview}>
+          Load message preview
+        </Button>
+        <Text muted size="xs">
+          Runs Claude Code in the background with only the Slack read tool. About 10 s and $0.15, up to $1.20 the first time in an hour.
+        </Text>
+      </Stack>
+    )
+  }
+  if (mine.state === 'loading') return <Spinner label="Reading the message from Slack" />
+  if (mine.state === 'failed') {
+    return (
+      <Callout tone="danger" title="No preview">
+        <Text size="sm">{mine.error}</Text>
+      </Callout>
+    )
+  }
+  const d = mine.data
+  return (
+    <Stack gap="xs">
+      <Text size="sm" weight="semibold">{`${d.author} in #${d.channelName}`}</Text>
+      <Text size="sm">{d.text}</Text>
+      {d.replyCount > 0 ? <Text muted size="xs">{`${d.replyCount} replies in the thread`}</Text> : null}
+    </Stack>
+  )
 }
 
 function ProjectPicker() {
@@ -131,35 +187,38 @@ export default function Panel() {
   return (
     <Stack gap="md">
       <Heading>Start from Slack</Heading>
-      <Input
-        label="Slack message link"
-        placeholder="https://team.slack.com/archives/C0123/p1765432100123456"
-        value={read(url)}
-        invalid={raw !== '' && !link}
-        onChange={(v) => set(url, v)}
-      />
-      {link ? (
-        <Card title="Preview">
-          <KeyValue items={describeLink(link)} />
-        </Card>
-      ) : null}
-      <ProjectPicker />
-      <RadioGroup
-        label="Read messages before and after for more context"
-        orientation="horizontal"
-        value={read(context)}
-        options={[
-          { value: 'no', label: 'No' },
-          { value: 'yes', label: 'Yes', description: `${CONTEXT_MESSAGES} before and ${CONTEXT_MESSAGES} after` }
-        ]}
-        onChange={(v) => set(context, v)}
-      />
-      <Textarea label="Note for the agent (optional)" rows={3} value={read(note)} onChange={(v) => set(note, v)} />
-      <Button icon="rocket" disabled={read(busy) || !link || !selectedProject()} onPress={start}>
+      <Card title="Message">
+        <Stack gap="sm">
+          <Input
+            label="Slack message link"
+            labelHidden
+            placeholder="Paste a Slack message link"
+            value={read(url)}
+            invalid={raw !== '' && !link}
+            onChange={(v) => set(url, v)}
+          />
+          {raw !== '' && !link ? <Text tone="danger" size="xs">Use "Copy link" on the message in Slack.</Text> : null}
+          {link ? <KeyValue items={describeLink(link)} /> : null}
+          {link ? <MessagePreview target={raw} /> : null}
+        </Stack>
+      </Card>
+      <Card title="Session">
+        <Stack gap="md">
+          <ProjectPicker />
+          <Stack gap="xs">
+            <Row justify="between" align="center">
+              <Text weight="medium">Read messages before and after</Text>
+              <Switch label="Read messages before and after" checked={read(context)} onChange={(v) => set(context, v)} />
+            </Row>
+            <Text muted size="xs">{`Adds the ${CONTEXT_MESSAGES} channel messages before and after the linked one, for context.`}</Text>
+          </Stack>
+          <Textarea label="Note for the agent" placeholder="Optional" rows={3} value={read(note)} onChange={(v) => set(note, v)} />
+        </Stack>
+      </Card>
+      <Button variant="solid" tone="accent" icon="rocket" disabled={read(busy) || !link || !selectedProject()} onPress={start}>
         Start session
       </Button>
       {current ? <Text tone={current.tone} size="sm">{current.text}</Text> : null}
-      <Text muted size="xs">The workspace opens in the background. The agent reads the thread through its Slack MCP.</Text>
     </Stack>
   )
 }

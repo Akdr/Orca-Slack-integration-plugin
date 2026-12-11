@@ -1,6 +1,7 @@
 // Creates an Orca workspace from a Slack message link and starts Claude Code in it.
 // The agent reads the message through its own Slack MCP connector, so this plugin holds no Slack token.
 import type { OrcaWorkerApi } from 'orca/worker'
+import { loadPreview } from './preview'
 import { buildPrompt, parseSlackLink, workspaceName } from './slack'
 
 const LAST_PROJECT = 'lastProjectId'
@@ -26,6 +27,14 @@ export default function activate(orca: OrcaWorkerApi): void {
       projects: projects.map((p) => ({ id: p.id, name: p.name })),
       lastProjectId: typeof last === 'string' && projects.some((p) => p.id === last) ? last : null
     }
+  })
+
+  orca.panels.handle('preview.load', async ({ url }) => {
+    const link = parseSlackLink(url)
+    if (!link) return { ok: false as const, error: 'This is not a Slack message link.' }
+    const result = await loadPreview(link)
+    if (!result.ok) orca.log(`preview failed: ${result.error}`)
+    return result
   })
 
   orca.panels.handle('session.start', async ({ url, projectId, note, context }) => {
